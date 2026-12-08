@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Photobooth Acara</title>
+<!-- Library Supabase -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   body { font-family: sans-serif; text-align: center; background: #f0f0f0; margin: 0; padding: 20px; }
@@ -22,56 +23,66 @@
 <h2>📸 Photobooth</h2>
 <p>Ambil foto terbaik Anda!</p>
 
-<!-- Kamera -->
 <video id="video" autoplay playsinline></video>
 <canvas id="canvas"></canvas>
 <br>
 <button id="startBtn" onclick="startCamera()">Buka Kamera</button>
 <button id="captureBtn" onclick="capturePhoto()" disabled>Ambil Foto</button>
 
-<!-- Hasil -->
 <img id="result" class="hidden">
 <div id="actionButtons" class="hidden">
   <button onclick="uploadToSupabase()">Upload ke Galeri Acara</button>
   <button onclick="resetBooth()">Foto Lagi</button>
 </div>
 
-<!-- Galeri -->
 <h3>Galeri Acara</h3>
-<div id="gallery"></div>
+<div id="gallery">Memuat galeri...</div>
 
 <script>
-  // --- KONFIGURASI SUPABASE (GANTI DENGAN PUNYA ANDA) ---
-  const SUPABASE_URL = 'https://wpltahatpuatadfwrqam.supabase.co/rest/v1/';
+  // --- GANTI DENGAN DATA DARI SUPABASE ANDA ---
+  // Pastikan tanda kutip satu (') di awal dan akhir TIDAK TERHAPUS
+  const SUPABASE_URL = 'https://wpltahatpuatadfwrqam.supabase.co/rest/v1/'; 
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndwbHRhaGF0cHVhdGFkZndycWFtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2ODE5MjEsImV4cCI6MjExMjI1NzkyMX0.A23GoUXsVYKGW2oi5lQ5athJHUum8iZu53rUaLsTsy4';
   const BUCKET_NAME = 'photobooth';
 
-  const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // Kita beri nama "supabaseClient" agar tidak bentrok dengan library
+  let supabaseClient = null;
+  try {
+    if (SUPABASE_URL !== 'MASUKKAN_PROJECT_URL_ANDA') {
+        supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+  } catch (e) {
+    console.error("Supabase gagal dimuat:", e);
+  }
+
   let video = document.getElementById('video');
   let canvas = document.getElementById('canvas');
   let result = document.getElementById('result');
   let capturedImageBlob = null;
 
   // 1. Buka Kamera
-  async function startCamera() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      video.srcObject = stream;
-      document.getElementById('startBtn').disabled = true;
-      document.getElementById('captureBtn').disabled = false;
-    } catch (err) {
-      alert('Tidak bisa mengakses kamera: ' + err.message);
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert("Browser Anda tidak mendukung kamera.");
+      return;
     }
+    
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
+      .then(function(stream) {
+        video.srcObject = stream;
+        document.getElementById('startBtn').disabled = true;
+        document.getElementById('captureBtn').disabled = false;
+      })
+      .catch(function(err) {
+        alert('Tidak bisa mengakses kamera: ' + err.message);
+      });
   }
 
-  // 2. Ambil Foto dari Video
+  // 2. Ambil Foto
   function capturePhoto() {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);
-    
-    // (Opsional) Di sini Anda bisa menambahkan logika overlay bingkai di canvas
-    // Untuk kesederhanaan, kita ambil foto asli dulu.
     
     canvas.toBlob((blob) => {
       capturedImageBlob = blob;
@@ -83,40 +94,50 @@
   }
 
   // 3. Upload ke Supabase
-  async function uploadToSupabase() {
+  function uploadToSupabase() {
     if (!capturedImageBlob) return;
+    if (!supabaseClient) {
+        alert("Supabase belum dikonfigurasi dengan benar. Cek URL dan Key.");
+        return;
+    }
+    
     const fileName = `foto_${Date.now()}.jpg`;
     
-    const { data, error } = await supabase.storage
+    supabaseClient.storage
       .from(BUCKET_NAME)
-      .upload(fileName, capturedImageBlob, { contentType: 'image/jpeg' });
-
-    if (error) {
-      alert('Gagal upload: ' + error.message);
-    } else {
-      alert('Foto berhasil diupload ke galeri!');
-      loadGallery(); // Refresh galeri
-    }
+      .upload(fileName, capturedImageBlob, { contentType: 'image/jpeg' })
+      .then(({ data, error }) => {
+        if (error) {
+          alert('Gagal upload: ' + error.message);
+        } else {
+          alert('Foto berhasil diupload ke galeri!');
+          loadGallery(); 
+        }
+      });
   }
 
   // 4. Tampilkan Galeri
   async function loadGallery() {
+    if (!supabaseClient) return;
     const galleryDiv = document.getElementById('gallery');
-    galleryDiv.innerHTML = 'Memuat...';
     
-    const { data, error } = await supabase.storage.from(BUCKET_NAME).list();
-    if (error) { console.error(error); return; }
+    const { data, error } = await supabaseClient.storage.from(BUCKET_NAME).list();
+    if (error) { 
+        console.error(error); 
+        galleryDiv.innerHTML = "Gagal memuat galeri.";
+        return; 
+    }
 
     galleryDiv.innerHTML = '';
     data.forEach(file => {
-      const { data: urlData } = supabase.storage.from(BUCKET_NAME).getPublicUrl(file.name);
+      const { data: urlData } = supabaseClient.storage.from(BUCKET_NAME).getPublicUrl(file.name);
       const img = document.createElement('img');
       img.src = urlData.publicUrl;
       galleryDiv.appendChild(img);
     });
   }
 
-  // 5. Reset untuk Foto Berikutnya
+  // 5. Reset
   function resetBooth() {
     capturedImageBlob = null;
     result.classList.add('hidden');
@@ -124,7 +145,6 @@
     document.getElementById('captureBtn').disabled = false;
   }
 
-  // Muat galeri saat halaman dibuka
   window.onload = loadGallery;
 </script>
 
