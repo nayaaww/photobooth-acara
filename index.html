@@ -101,7 +101,7 @@
         return;
     }
     
-    const fileName = `foto_${Date.now()}.jpg`;
+    const fileName = `/${Date.now()}.jpg`;
     
     supabaseClient.storage
       .from(BUCKET_NAME)
